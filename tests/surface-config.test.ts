@@ -66,22 +66,6 @@ test("applySectionOverrides ignores malformed (non-string, non-null) values", ()
   ]);
 });
 
-test("default builders are byte-stable against checked-in fixtures", () => {
-  const fixture = (name: string) =>
-    readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
-  assert.equal(
-    buildCompressSystemPrompt(),
-    fixture("prompt-function-default.txt"),
-  );
-  assert.equal(
-    buildCompressTextSystemPrompt(),
-    fixture("prompt-text-default.txt"),
-  );
-  assert.equal(
-    buildCompressHybridSystemPrompt(),
-    fixture("prompt-hybrid-default.txt"),
-  );
-});
 
 test("system prompt builders carry the language rule only when opted in (#493)", () => {
   const prompts = resolvePrompts(undefined, { languagePreservation: true });

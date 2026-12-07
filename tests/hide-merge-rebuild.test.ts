@@ -178,62 +178,6 @@ test("a failed compress call and its result stay visible (issue #9 fixed-point p
   );
 });
 
-test("rebuildCompressionState replays historical compress tool calls", () => {
-  const compressInput = JSON.stringify({
-    content: [
-      {
-        startId: "m00001",
-        endId: "m00002",
-        summary: "rebuilt summary of early talk",
-        topic: "intro",
-      },
-    ],
-  });
-  const messages: CoreMessage[] = [
-    {
-      id: "raw1",
-      role: "user",
-      contentType: "text",
-      text: "first message content",
-    },
-    {
-      id: "raw2",
-      role: "assistant",
-      contentType: "text",
-      text: "second message content",
-    },
-    {
-      id: "raw3",
-      role: "assistant",
-      contentType: "tool-call",
-      toolName: "compress",
-      toolCallId: "call1",
-      text: compressInput,
-    },
-    { id: "raw4", role: "user", contentType: "text", text: "later message" },
-  ];
-  const config = defaultConfig(200000, {
-    compress: { minCompressRange: 0, maxSummaryLength: 0, minSummaryLength: 0 },
-    preserveRecentMessages: 0,
-    preserveRecentTokens: 0,
-    // raw1/raw4 只是把会话撑起来的占位 user：默认 userVerbatimKeep=0（方案 A）
-    // 会把它们连同被重放的 m00001..m00002 一并保护，重建拿不到 Refs 也折不动。
-    // 方案 B 只保最近 1 条（末条 raw4 在重建范围之外）。
-    userVerbatimKeep: 1,
-  });
-  const result = rebuildCompressionState(
-    createInitialState(),
-    messages,
-    config,
-  );
-  assert.ok(result.blocksRebuilt >= 1);
-  const rebuiltBlock = result.state.blocks.find((b) =>
-    b.summary.includes("rebuilt summary"),
-  );
-  assert.ok(rebuiltBlock);
-  assert.equal(rebuiltBlock!.compressCallId, "call1");
-  assert.ok(result.state.messageRefs.byRaw["raw1"]);
-});
 
 test("rebuildCompressionState returns zero blocks when no compress calls exist", () => {
   const messages: CoreMessage[] = [

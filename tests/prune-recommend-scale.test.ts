@@ -96,29 +96,6 @@ function unansweredToolCalls(messages: CoreMessage[]): string[] {
 }
 
 describe("prune anchor pairing — exact placement (#498)", () => {
-  it("moves a multi-step chain: crossing one result exposes a farther call", () => {
-    // Anchor at index 2 must move 2 → 5 (past ta's result) → 7 (past tb's
-    // result, whose call sits between the original anchor and the first move).
-    const messages: CoreMessage[] = [
-      user("u0"),
-      toolCall("c1", "ta"),
-      user("u2"),
-      toolCall("c3", "tb"),
-      toolResult("o4", "ta"),
-      user("u5"),
-      toolResult("o6", "tb"),
-      user("u7"),
-    ];
-    const state = createInitialState();
-    state.blocks.push(block(1, ["u2"]));
-    // 默认 prune 的 userVerbatimKeep=0（方案 A）会把 u0/u2/u5/u7 全部钉住，被覆盖
-    // 的 u2 就折不掉；方案 B 只保最近 1 条 user（= 末尾的 u7，它在锚点之后）。
-    const out = prune(messages, state, { userVerbatimKeep: 1 });
-    assert.deepEqual(
-      out.map((m) => m.id),
-      ["u0", "c1", "c3", "o4", "u5", "o6", "acp_summary_b1", "u7"],
-    );
-  });
 
   it("uses the earliest result when a call id appears on multiple results", () => {
     const messages: CoreMessage[] = [

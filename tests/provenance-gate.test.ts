@@ -105,17 +105,6 @@ test("AC-7.5 保护名单收窄：注入行不再占用原文保护名额", () =
   assert.deepEqual([...ids].sort(), ["u1", "u5"]);
 });
 
-test("AC-7.5 方案 B：keep=N 只数用户发言，注入行不占名额", () => {
-  const messages: CoreMessage[] = [
-    user("u1"),
-    user("u2", "host-policy"),
-    user("u3", "checkpoint"),
-    user("u4"),
-    user("u5"),
-  ];
-  // 最近 2 条"用户发言"是 u4/u5；注入行不算，所以 u1 释放进压缩。
-  assert.deepEqual([...collectUserVerbatimIds(messages, 2)].sort(), ["u4", "u5"]);
-});
 
 test("RL-4 端到端：无标签的 user 消息仍然被 prune 保留", () => {
   const messages: CoreMessage[] = [

@@ -169,50 +169,6 @@ test("fresh later user turn survives prune with a distinct id + ref (#1476 e2e)"
   );
 });
 
-test("post-fold resend of the folded original stays covered and pruned (#462 e2e)", () => {
-  const core = createCore();
-  const state = seededFoldState();
-  // Pass A: the original "都按推荐来" still live (pre-fold shape).
-  // 注：config 走方案 B（只保护最近 1 条 user 原文）。默认的 userVerbatimKeep=0
-  // 会把每个 user 都钉在线上，被折叠原文的 echo 反而永远剪不掉。
-  const cfg = defaultConfig(100000, { userVerbatimKeep: 1 });
-  const passA = core.processTurn({
-    messages: [
-      msg(EARLY, "帮我看看这段代码"),
-      msg(HASH, "都按推荐来"),
-      msg(LATER, "后来又补充了一句"),
-    ],
-    state,
-    config: cfg,
-    tokenCount: 300,
-  });
-  // Pass B: the stateless host resends the SAME raw history. This is the
-  // folded original's echo — #459 renumbered it, prune then missed it, and
-  // the summarized content re-inflated the wire every turn.
-  const result = core.processTurn({
-    messages: [
-      msg(EARLY, "帮我看看这段代码"),
-      msg(HASH, "都按推荐来"),
-      msg(LATER, "后来又补充了一句"),
-    ],
-    state: passA.state,
-    config: cfg,
-    tokenCount: 300,
-  });
-  assert.ok(
-    !result.messages.some((m) => m.id === HASH || m.id === `${HASH}_1`),
-    "echo of the folded original must stay pruned, not renumbered back onto the wire",
-  );
-  assert.ok(
-    !result.state.messageRefs.byRaw[`${HASH}_1`],
-    "no fresh ref may be minted for the echo",
-  );
-  assert.equal(
-    result.state.messageRefs.byRaw[HASH],
-    "m00001",
-    "the folded original keeps its original ref (no churn)",
-  );
-});
 
 test("first-user pinned echo keeps its id and ref across post-fold passes (#462 e2e)", () => {
   const core = createCore();

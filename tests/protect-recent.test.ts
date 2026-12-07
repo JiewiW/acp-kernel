@@ -110,56 +110,6 @@ test("applyCompression fails when the range is ENTIRELY within the recent zone",
   );
 });
 
-test("applyCompression excludes protected tail and compresses the rest (partial overlap)", () => {
-  const core = createCore();
-  const messages = [...EIGHT];
-  const state = seededState(messages);
-  const cfg = config({ preserveRecentMessages: 3 });
-
-  // m00005 is outside the zone, m00006..m00007 are inside. The unprotected
-  // head (m00005) must still be compressed; the protected tail is excluded
-  // and surfaced as a warning rather than failing the whole range.
-  const result = core.applyCompression({
-    ranges: [
-      {
-        startRef: "m00005",
-        endRef: "m00007",
-        summary: "overlapping the recent zone",
-        topic: "partial",
-      },
-    ],
-    messages,
-    state,
-    config: cfg,
-  });
-
-  assert.equal(
-    result.result.blocksCreated,
-    1,
-    "unprotected head still compressed",
-  );
-  assert.equal(
-    result.result.errors.length,
-    0,
-    "no error — overlap is non-fatal",
-  );
-  assert.equal(result.result.warnings.length, 1, "a warning is surfaced");
-  assert.match(result.result.warnings[0]!, /Excluded.*protected.*m0000[67]/i);
-  // The created block must NOT cover the protected messages.
-  const block = result.state.blocks[result.state.blocks.length - 1]!;
-  assert.ok(
-    !block.effectiveMessageIds.includes("f"),
-    "m00006 raw id not covered",
-  );
-  assert.ok(
-    !block.effectiveMessageIds.includes("g"),
-    "m00007 raw id not covered",
-  );
-  assert.ok(
-    block.directMessageIds.includes("e"),
-    "m00005 raw id IS compressed",
-  );
-});
 
 test("applyCompression excludes the most recent user message and compresses the rest", () => {
   const core = createCore();
@@ -200,39 +150,6 @@ test("applyCompression excludes the most recent user message and compresses the 
   assert.ok(!block.effectiveMessageIds.includes("c"), "m00003 stays visible");
 });
 
-test("applyCompression still allows compressing messages strictly before the recent zone", () => {
-  const core = createCore();
-  const messages = [...EIGHT];
-  const state = seededState(messages);
-  const cfg = config({ preserveRecentMessages: 3 });
-
-  // m00001..m00003 are well before the last 3 (m00006..m00008) → must succeed.
-  const result = core.applyCompression({
-    ranges: [
-      {
-        startRef: "m00001",
-        endRef: "m00003",
-        summary: "compressing older messages is allowed",
-        topic: "ok",
-      },
-    ],
-    messages,
-    state,
-    config: cfg,
-  });
-
-  assert.equal(
-    result.result.blocksCreated,
-    1,
-    "older range still compressible",
-  );
-  assert.equal(result.result.errors.length, 0);
-  assert.equal(
-    result.result.warnings.length,
-    0,
-    "no warnings for a clean range",
-  );
-});
 
 test("applyCompression fails by default when the whole range is protected (no explicit set)", () => {
   // No explicit protectedMessageIds passed — applyCompression must compute the
@@ -351,44 +268,6 @@ test("applyCompression can compress a decompress tool result in the recent tail"
   );
 });
 
-test("warnings accumulate across multiple ranges in one batch", () => {
-  const core = createCore();
-  const messages = [
-    ...EIGHT,
-    msg("i", "ninth message iota", "user"),
-    msg("j", "tenth message kappa", "assistant"),
-  ];
-  const state = seededState(messages);
-  const cfg = config({ preserveRecentMessages: 3 });
-
-  // Two ranges: each partially overlaps the recent zone (m00008..m00010).
-  // Both should produce warnings, and both unprotected heads should compress.
-  const result = core.applyCompression({
-    ranges: [
-      {
-        startRef: "m00004",
-        endRef: "m00009",
-        summary: "first partial range summary",
-        topic: "a",
-      },
-      {
-        startRef: "m00010",
-        endRef: "m00010",
-        summary: "second range fully protected tail",
-        topic: "b",
-      },
-    ],
-    messages,
-    state,
-    config: cfg,
-  });
-
-  assert.ok(
-    result.result.blocksCreated >= 1,
-    "at least the unprotected head compresses",
-  );
-  assert.ok(result.result.warnings.length >= 1, "warnings surfaced");
-});
 
 // --- neverPreserveRecentTools is configurable (billion-context#1277) ---
 

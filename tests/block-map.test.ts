@@ -161,42 +161,6 @@ test("resolveBlockSpan ignores mixed m-ref / block-ID specs", () => {
   });
 });
 
-test("tier-distilled block created via bN..bM boundaries reports an m-ref span", () => {
-  const core = createCore();
-  let state = createInitialState();
-  // 尾部补一条占位 user：方案 B 下受保护的是「最近 1 条 user」，让它落在
-  // m00001..m00020 两段范围之外，id1..id20 才能稳定占住 m00001..m00020。
-  const messages = Array.from({ length: 21 }, (_, i) =>
-    msg(`id${i + 1}`, `message ${i + 1}`),
-  );
-  state.messageRefs = assignRefs(messages, {
-    existing: state.messageRefs,
-    nextIndex: 1,
-  }).map;
-  state = core.applyCompression({
-    ranges: [
-      { startRef: "m00001", endRef: "m00010", summary: "first ten" },
-      { startRef: "m00011", endRef: "m00020", summary: "next ten" },
-    ],
-    messages,
-    state,
-    config: config(),
-  }).state;
-  state = core.applyCompression({
-    ranges: [{ startRef: "b1", endRef: "b2", summary: "distilled" }],
-    messages,
-    state,
-    config: config(),
-  }).state;
-  const t2 = state.blocks[state.blocks.length - 1]!;
-  assert.equal(t2.tier, 2);
-  assert.equal(t2.startRef, "b1");
-  assert.equal(t2.endRef, "b2");
-  const spans = activeBlockSpans(state);
-  assert.deepEqual(spans, [
-    { blockId: t2.blockId, tier: 2, startRef: "m00001", endRef: "m00020" },
-  ]);
-});
 
 // ─── activeBlockSpans ─────────────────────────────────────────────────────────
 

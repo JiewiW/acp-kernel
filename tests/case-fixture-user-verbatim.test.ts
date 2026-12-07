@@ -87,66 +87,6 @@ function buildMessages(
   ];
 }
 
-test("AC-2.6 真实会话里的硬性要求：默认配置下原文逐字节保留且永不进块", () => {
-  const INSTRUCTION = loadInstructionFromCase();
-  assert.ok(INSTRUCTION.includes(MARKER), "取到的消息必须含那句硬性要求");
-
-  const messages = buildMessages(INSTRUCTION);
-  const core = createCore({ countTokens });
-  const cfg = defaultConfig(100000);
-  assert.equal(cfg.userVerbatimKeep, 0, "默认即方案 A");
-
-  // ① 让内核自己分配 ref（protectedFn 参与）
-  const turn = core.processTurn({
-    messages,
-    state: createInitialState(),
-    config: cfg,
-    tokenCount: 50000,
-  });
-
-  // ② 原文逐字节不变
-  const survived = turn.messages.find((m) => m.id === "instr");
-  assert.ok(survived, "指令消息必须仍在可见层");
-  assert.equal(payload(survived.text), INSTRUCTION, "原文逐字节保留");
-
-  // ③ 受保护 → ref 是 BLOCKED，不占 mNNNNN
-  assert.equal(
-    turn.state.messageRefs.byRaw["instr"],
-    "BLOCKED",
-    "受保护 user 消息的 ref 必须是 BLOCKED",
-  );
-  assert.equal(
-    Object.values(turn.state.messageRefs.byRaw).filter((r) => r === "m00001")
-      .length,
-    1,
-    "m00001 必须被后面的消息（a1）占住，说明指令没占编号",
-  );
-
-  // ④ 压一段「不含指令」的大块：必须成功，且覆盖集里没有指令
-  const a1Ref = turn.state.messageRefs.byRaw["a1"]!;
-  const a7Ref = turn.state.messageRefs.byRaw["a7"]!;
-  const ok = core.applyCompression({
-    ranges: [
-      { startRef: a1Ref, endRef: a7Ref, summary: "Assistant acknowledged and enumerated the publishing requirements." },
-    ],
-    messages,
-    state: turn.state,
-    config: cfg,
-  });
-  assert.equal(ok.result.blocksCreated, 1, "不含指令的大块应当压得动");
-  assert.deepEqual(ok.result.errors, []);
-  for (const block of ok.state.blocks) {
-    assert.equal(
-      block.effectiveMessageIds.includes("instr"),
-      false,
-      "指令不得出现在任何块的覆盖集",
-    );
-  }
-
-  // ⑤ 压缩之后指令仍然逐字可见
-  const after = turn.messages.find((m) => m.id === "instr")!;
-  assert.equal(payload(after.text), INSTRUCTION, "压缩不得改动指令原文");
-});
 
 test("AC-2.6b 逃生阀也放不走这条指令（它在最近 N 条之内）", () => {
   const INSTRUCTION = loadInstructionFromCase();

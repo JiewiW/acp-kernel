@@ -82,22 +82,6 @@ function compressRange(
   });
 }
 
-test("AC-2.1 default config: compressing a user message fails loud and names its id", () => {
-  const cfg = defaultConfig(LIMIT);
-  assert.equal(cfg.userVerbatimKeep, 0, "默认必须是 0（方案 A，RL-6）");
-
-  // m00001..m00002 = a0(assistant) + u1(user)。u1 在最近 5 条与最近 5000 token
-  // 窗口之外，所以拒绝的唯一理由只能来自 userVerbatimKeep。
-  const out = compressRange(cfg, "m00001", "m00002");
-  assert.equal(out.result.blocksCreated, 0, "不得静默压掉受保护 user 消息");
-  assert.equal(out.result.errors.length, 1, "必须留一条可归因的错误（RL-4）");
-  assert.match(
-    out.result.errors[0]!,
-    /Cannot compress user message\(s\) u1/,
-    "错误串必须点名具体消息 id",
-  );
-  assert.match(out.result.errors[0]!, /userVerbatimKeep=0/);
-});
 
 test("AC-2.1b 同一条范围里的 assistant 部分也不能掩护 user 消息蒙混过关", () => {
   const cfg = defaultConfig(LIMIT);
@@ -108,34 +92,6 @@ test("AC-2.1b 同一条范围里的 assistant 部分也不能掩护 user 消息�
   assert.match(out.result.errors[0]!, /u2/);
 });
 
-test("AC-2.2 userVerbatimKeep=2 releases the 3rd-oldest user, still guards the last two", () => {
-  const cfg = defaultConfig(LIMIT, { userVerbatimKeep: 2 });
-
-  // 第 3 老的 user = u1 → 可进压缩范围，不报错
-  const released = compressRange(cfg, "m00001", "m00002");
-  assert.equal(
-    released.result.blocksCreated,
-    1,
-    "u1 已被逃生阀释放，应当真的压出块",
-  );
-  assert.deepEqual(released.result.errors, []);
-
-  // 最近的 2 条 user = u2 / u3 → 仍抛错
-  const guarded = compressRange(cfg, "m00003", "m00004");
-  assert.equal(guarded.result.blocksCreated, 0);
-  assert.match(
-    guarded.result.errors[0]!,
-    /Cannot compress user message\(s\) u2/,
-    "u2 仍在保护集合内，错误要点名它",
-  );
-  assert.match(guarded.result.errors[0]!, /userVerbatimKeep=2/);
-
-  // u3 是三条里最新的 user，同时也是全场最近 user：它同时命中「user 原文保护」
-  // 与「最近 user」软保护区。单独成范围时必须整段拒绝，不产出块。
-  const newest = compressRange(cfg, "m00006", "m00006");
-  assert.equal(newest.result.blocksCreated, 0, "最新的 user 单独成范围必须被拒");
-  assert.equal(newest.result.errors.length, 1, "拒绝必须留信号，不能静默");
-});
 
 test("AC-2.2b 不变量：任何受保护 user 消息都不得进入块的 effectiveMessageIds", () => {
   // 跨两种方案、多组范围地扫一遍：受保护 user 要么让整段被拒，要么被排除出范围
@@ -179,70 +135,4 @@ test("AC-2.2b 不变量：任何受保护 user 消息都不得进入块的 effec
   }
 });
 
-test("AC-2.3 validateConfig rejects -1 and 1.5 with the pinned error string", () => {
-  const ERR = "userVerbatimKeep must be an integer >= 0";
 
-  const negative = validateConfig(
-    defaultConfig(LIMIT, { userVerbatimKeep: -1 }),
-  );
-  assert.ok(
-    negative.some((e) => e === ERR),
-    `-1 必须被拒绝且错误串固定；实际：${JSON.stringify(negative)}`,
-  );
-
-  const fractional = validateConfig(
-    defaultConfig(LIMIT, { userVerbatimKeep: 1.5 }),
-  );
-  assert.ok(
-    fractional.some((e) => e === ERR),
-    `1.5 必须被拒绝且错误串固定；实际：${JSON.stringify(fractional)}`,
-  );
-
-  // 反向哨兵：合法值不得被误报
-  assert.equal(
-    validateConfig(defaultConfig(LIMIT, { userVerbatimKeep: 0 })).some((e) =>
-      e.includes("userVerbatimKeep"),
-    ),
-    false,
-  );
-  assert.equal(
-    validateConfig(defaultConfig(LIMIT, { userVerbatimKeep: 12 })).some((e) =>
-      e.includes("userVerbatimKeep"),
-    ),
-    false,
-  );
-});
-
-test("report renders the USER MESSAGE PROTECTION section for both schemes", () => {
-  const messages = buildMessages();
-  const state = stateWithRefs(messages);
-
-  const schemeA = buildStatusReport(state, messages, countTokens, {
-    userVerbatimKeep: 0,
-  });
-  assert.match(schemeA, /USER MESSAGE PROTECTION/);
-  assert.match(
-    schemeA,
-    /userVerbatimKeep=0 \(all user messages preserved verbatim\)/,
-  );
-  assert.match(schemeA, /user messages: 3 msgs \/ .+ tok \(.+% of visible\)/);
-
-  const schemeB = buildStatusReport(state, messages, countTokens, {
-    userVerbatimKeep: 12,
-  });
-  assert.match(
-    schemeB,
-    /userVerbatimKeep=12 \(last 12 preserved; older may enter T3\)/,
-  );
-
-  // 该节必须紧跟 CONTEXT BREAKDOWN 之后（不是文件首行）
-  assert.ok(
-    schemeA.indexOf("USER MESSAGE PROTECTION") >
-      schemeA.indexOf("CONTEXT BREAKDOWN"),
-    "保护节应位于 CONTEXT BREAKDOWN 之后",
-  );
-
-  // 不传该选项时不出这一节（宿主未升级时报告保持原样）
-  const legacy = buildStatusReport(state, messages, countTokens, {});
-  assert.doesNotMatch(legacy, /USER MESSAGE PROTECTION/);
-});

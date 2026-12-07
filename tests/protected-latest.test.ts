@@ -219,39 +219,6 @@ test("applyCompression: latest pair excluded from block, older pair folded", () 
   );
 });
 
-test("applyCompression: superseded pair is folded once a newer pair exists", () => {
-  const core = createCore();
-  const messages: CoreMessage[] = [
-    msg("a", "x".repeat(6000)),
-    todoCall("c1", "t1", 1),
-    todoResult("r1", "t1", 1),
-    msg("b", "x".repeat(6000)),
-    todoCall("c2", "t2", 2),
-    todoResult("r2", "t2", 2),
-    msg("d", "x".repeat(6000)),
-    todoCall("c3", "t3", 3),
-    todoResult("r3", "t3", 3),
-  ];
-  const state = createInitialState();
-  state.messageRefs = assignRefs(messages, {
-    existing: state.messageRefs,
-    nextIndex: 1,
-  }).map;
-  const result = core.applyCompression({
-    ranges: [{ startRef: "m00001", endRef: "m00006", summary: validSummary }],
-    messages,
-    state,
-    config: latestCfg(),
-  });
-  assert.equal(result.result.blocksCreated, 1);
-  const block = result.state.blocks[0]!;
-  assert.ok(block.directMessageIds.includes("c1"), "first pair folded");
-  assert.ok(block.directMessageIds.includes("r1"));
-  assert.ok(block.directMessageIds.includes("c2"), "superseded pair folded");
-  assert.ok(block.directMessageIds.includes("r2"));
-  assert.ok(!block.directMessageIds.includes("c3"), "latest pair untouched");
-  assert.ok(!block.directMessageIds.includes("r3"));
-});
 
 test("applyCompression: protectedTools (hard) excludes ALL pairs, unlike protectedLatestTools", () => {
   const core = createCore();

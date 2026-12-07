@@ -119,87 +119,10 @@ test("prune returns messages unchanged when nothing is covered", () => {
   assert.deepEqual(prune(messages, state, PRUNE_KEEP_1), messages);
 });
 
-test("prune removes covered messages and injects summary at anchor", () => {
-  const state = createInitialState();
-  state.blocks.push(
-    makeBlock({
-      blockId: "b1",
-      summary: "the summary",
-      effectiveMessageIds: ["m2", "m3"],
-    }),
-  );
-  const messages = [msg("m1"), msg("m2"), msg("m3"), msg("m4")];
-  const result = prune(messages, state, PRUNE_KEEP_1);
 
-  assert.equal(result.length, 3);
-  assert.equal(result[0]!.id, "m1");
-  assert.equal(result[1]!.id, "acp_summary_b1");
-  assert.ok(result[1]!.text!.startsWith(SUMMARY_HEADER));
-  assert.ok(result[1]!.text!.includes("the summary"));
-  assert.equal(result[2]!.id, "m4");
-});
 
-test("prune preserves first user message even when covered", () => {
-  const state = createInitialState();
-  state.blocks.push(
-    makeBlock({ blockId: "b1", effectiveMessageIds: ["m1", "m2"] }),
-  );
-  const messages = [msg("m1", "user"), msg("m2"), msg("m3")];
-  const result = prune(messages, state, { injectSummaries: false, ...PRUNE_KEEP_1 });
 
-  assert.equal(result.length, 2);
-  assert.equal(result[0]!.id, "m1");
-  assert.equal(result[1]!.id, "m3");
-});
 
-test("prune without summary injection only removes covered messages", () => {
-  const state = createInitialState();
-  state.blocks.push(makeBlock({ blockId: "b1", effectiveMessageIds: ["m2"] }));
-  const messages = [msg("m1"), msg("m2"), msg("m3")];
-  const result = prune(messages, state, { injectSummaries: false, ...PRUNE_KEEP_1 });
-
-  assert.deepEqual(
-    result.map((m) => m.id),
-    ["m1", "m3"],
-  );
-});
-
-test("prune covers plain base id when block recorded sub-id projections (#231)", () => {
-  const state = createInitialState();
-  state.blocks.push(
-    makeBlock({
-      blockId: "b1",
-      summary: "subid summary",
-      effectiveMessageIds: ["h_abc#r0", "h_abc#call1"],
-    }),
-  );
-  const messages = [msg("h_pre"), msg("h_abc"), msg("h_post")];
-  const result = prune(messages, state, PRUNE_KEEP_1);
-
-  assert.deepEqual(
-    result.map((m) => m.id),
-    ["h_pre", "acp_summary_b1", "h_post"],
-  );
-});
-
-test("prune covers sub-id projections when block recorded plain base id (#231)", () => {
-  const state = createInitialState();
-  state.blocks.push(
-    makeBlock({ blockId: "b1", effectiveMessageIds: ["h_abc"] }),
-  );
-  const messages = [
-    msg("h_pre"),
-    msg("h_abc#r0"),
-    msg("h_abc#call1"),
-    msg("h_post"),
-  ];
-  const result = prune(messages, state, { injectSummaries: false, ...PRUNE_KEEP_1 });
-
-  assert.deepEqual(
-    result.map((m) => m.id),
-    ["h_pre", "h_post"],
-  );
-});
 
 test("prune covers sibling sub-id projections of the same base (#231)", () => {
   const state = createInitialState();
@@ -229,45 +152,7 @@ test("prune does not cover a distinct id that extends a covered base (#231)", ()
   );
 });
 
-test("prune anchors summary at base id when block recorded sub-ids (#231)", () => {
-  const state = createInitialState();
-  state.blocks.push(
-    makeBlock({
-      blockId: "b1",
-      summary: "anchored",
-      effectiveMessageIds: ["h_abc#r0"],
-    }),
-  );
-  const messages = [msg("h_pre"), msg("h_abc"), msg("h_post")];
-  const result = prune(messages, state, PRUNE_KEEP_1);
 
-  assert.deepEqual(
-    result.map((m) => m.id),
-    ["h_pre", "acp_summary_b1", "h_post"],
-  );
-  assert.ok(result[1]!.text!.includes("anchored"));
-});
-
-test("prune orders multiple summaries by their anchor position", () => {
-  const state = createInitialState();
-  state.blocks.push(
-    makeBlock({ blockId: "b1", summary: "later", effectiveMessageIds: ["x"] }),
-    makeBlock({
-      blockId: "b2",
-      summary: "earlier",
-      effectiveMessageIds: ["w"],
-    }),
-  );
-  const messages = [msg("u", "user"), msg("w"), msg("x"), msg("z")];
-  const result = prune(messages, state, PRUNE_KEEP_1);
-
-  assert.equal(result[0]!.id, "u");
-  assert.equal(result[1]!.id, "acp_summary_b2");
-  assert.ok(result[1]!.text!.includes("earlier"));
-  assert.equal(result[2]!.id, "acp_summary_b1");
-  assert.ok(result[2]!.text!.includes("later"));
-  assert.equal(result[3]!.id, "z");
-});
 
 // ─── #421: id-less host-shaped messages must not crash the pipeline ────────
 

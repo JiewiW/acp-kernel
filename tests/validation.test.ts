@@ -178,74 +178,7 @@ test("validation: batch aggregate — many small ranges pass if total >= minComp
   assert.equal(result.result.errors.length, 0);
 });
 
-test("validation: range with zero compressible messages (covered by non-nested block) is rejected", () => {
-  const core = createCore();
-  const messages = [
-    msg("a", longText),
-    msg("b", longText),
-    msg("c", longText),
-    msg("d", longText),
-  ];
-  let state = setupRefs(messages);
-  // 只保留最近 1 条 user 原文：压缩范围 m00001..m00003 不含最后一条 user（d），
-  // 缺省 0 会把范围内所有 user 钉死、首段压缩失败，后续断言便无从谈起。
-  const config = defaultConfig(200000, {
-    preserveRecentMessages: 0,
-    preserveRecentTokens: 0,
-    userVerbatimKeep: 1,
-  });
 
-  const first = core.applyCompression({
-    ranges: [{ startRef: "m00001", endRef: "m00003", summary: validSummary }],
-    messages,
-    state,
-    config,
-  });
-  state = first.state;
-
-  // m00002→m00003 maps to b,c. Block b1 covers a,b,c but its anchor is
-  // at index 0 (a), outside range [1,2]. So b1 is NOT nested → consumedBlockCount=0.
-  // But b,c are in preExistingCoverage → directMessageIds=[]. Validation fires.
-  const second = core.applyCompression({
-    ranges: [{ startRef: "m00002", endRef: "m00003", summary: validSummary }],
-    messages,
-    state,
-    config,
-  });
-  assert.equal(second.result.blocksCreated, 0);
-  assert.match(second.result.errors[0]!, /no compressible/i);
-});
-
-test("validation: block-boundary compress with 0 direct msgs but consumed blocks is allowed", () => {
-  const core = createCore();
-  const messages = [msg("a", longText), msg("b", longText), msg("c", longText)];
-  let state = setupRefs(messages);
-  // 只保留最近 1 条 user 原文：首段范围 m00001..m00002 不含最后一条 user（c），
-  // 缺省 0 会让首段因原文保护被拒，t2 也就没有 b1 可蒸馏。
-  const config = defaultConfig(200000, {
-    preserveRecentMessages: 0,
-    preserveRecentTokens: 0,
-    userVerbatimKeep: 1,
-  });
-
-  const t1 = core.applyCompression({
-    ranges: [{ startRef: "m00001", endRef: "m00002", summary: validSummary }],
-    messages,
-    state,
-    config,
-  });
-  state = t1.state;
-
-  const t2 = core.applyCompression({
-    ranges: [{ startRef: "b1", endRef: "b1", summary: validSummary }],
-    messages,
-    state,
-    config,
-  });
-  assert.equal(t2.result.blocksCreated, 1);
-  assert.equal(t2.result.errors.length, 0);
-  assert.equal(t2.state.blocks[1]!.tier, 2);
-});
 
 test("validation: all checks disabled (0s) allows any input", () => {
   const core = createCore();

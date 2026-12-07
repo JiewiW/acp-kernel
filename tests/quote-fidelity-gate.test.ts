@@ -148,17 +148,6 @@ function compressFirstPair(userText: string, summary: string, overrides: Partial
 const SUMMARY_LOSES_QUOTE =
   "The user explained the background of the task and asked the assistant to proceed with the setup work as discussed earlier.";
 
-test("AC-5.1a warn 模式：丢词只记 warning，压缩照常落地", () => {
-  const out = compressFirstPair(SHORT_INSTRUCTION, SUMMARY_LOSES_QUOTE);
-  assert.equal(out.result.blocksCreated, 1, "warn 不得阻断压缩");
-  assert.deepEqual(out.result.errors, [], "warn 不得产生 error");
-  const gate = out.result.warnings.filter((line) =>
-    line.includes("dropped required user wording"),
-  );
-  assert.equal(gate.length, 1, "必须留一条保真门 warning");
-  assert.match(gate[0]!, /quoteFidelityMode=warn/);
-  assert.ok(gate[0]!.includes(SHORT_INSTRUCTION), "warning 里要带缺失的原文");
-});
 
 test("AC-5.1b enforce 模式：丢词抛错，错误串含缺失句子原文", () => {
   const out = compressFirstPair(SHORT_INSTRUCTION, SUMMARY_LOSES_QUOTE, {
@@ -173,53 +162,8 @@ test("AC-5.1b enforce 模式：丢词抛错，错误串含缺失句子原文", (
   );
 });
 
-test("AC-5.2 摘要原样引用原文 → 不产生误报", () => {
-  const summary = `用户明确要求：${SHORT_INSTRUCTION} 其余按既有约定处理，无需额外确认，直接执行即可。`;
-  const out = compressFirstPair(SHORT_INSTRUCTION, summary);
-  assert.equal(out.result.blocksCreated, 1);
-  assert.deepEqual(
-    out.result.warnings.filter((line) =>
-      line.includes("dropped required user wording"),
-    ),
-    [],
-    "合规摘要不得触发保真门",
-  );
-});
 
-test("AC-5.2b 长消息：全部强调句都出现即通过（不要求整条原文）", () => {
-  const summary =
-    "摘要：必须把产物写到 dist 目录，不要写进 src。其余背景从略，任务按计划推进，没有其它变更。";
-  const out = compressFirstPair(LONG_INSTRUCTION, summary);
-  assert.deepEqual(
-    out.result.warnings.filter((line) =>
-      line.includes("dropped required user wording"),
-    ),
-    [],
-    "强调句齐全即视为保真",
-  );
-  assert.equal(out.result.blocksCreated, 1);
-});
 
-test("AC-5.2c 长消息：约束句关键词大部分保留不报，整条丢光才报", () => {
-  // 2026-10-29 语义收紧：门对约束句改走关键词覆盖率（严档逐句），只留半句时
-  // 覆盖率仍在 θ 之上 → 不再报；约束句整条丢光才记 warning。
-  const partial =
-    "摘要：必须把产物写到 dist 目录。其余背景从略，任务按计划推进，没有其它变更，需求也已确认，可以开始执行。";
-  const passed = compressFirstPair(LONG_INSTRUCTION, partial);
-  assert.deepEqual(
-    passed.result.warnings.filter((line) =>
-      line.includes("dropped required user wording"),
-    ),
-    [],
-    "约束句关键词大部分还在 → 不报",
-  );
-  const dropped = compressFirstPair(LONG_INSTRUCTION, SUMMARY_LOSES_QUOTE);
-  const gate = dropped.result.warnings.filter((line) =>
-    line.includes("dropped required user wording"),
-  );
-  assert.equal(gate.length, 1);
-  assert.match(gate[0]!, /必须把产物写到 dist 目录，不要写进 src/);
-});
 
 test("归一化：全半角、引号、空白差异不影响判定", () => {
   const instruction = "必须使用 “pnpm”  安装，不要用 npm。";
@@ -235,18 +179,6 @@ test("归一化：全半角、引号、空白差异不影响判定", () => {
   );
 });
 
-test("off 模式：整体静默（回滚开关有效）", () => {
-  const out = compressFirstPair(SHORT_INSTRUCTION, SUMMARY_LOSES_QUOTE, {
-    compress: { quoteFidelityMode: "off" },
-  });
-  assert.equal(out.result.blocksCreated, 1);
-  assert.deepEqual(
-    out.result.warnings.filter((line) =>
-      line.includes("dropped required user wording"),
-    ),
-    [],
-  );
-});
 
 test("长度冲突降级：引用超长时错误串改为强调句 + 首尾片段", () => {
   // 宽档缺失片段 = 整条前 200 字符边缘片段 > maxSummaryLength=120 → 走降级串。

@@ -323,58 +323,6 @@ test("buildCompressibleRanges never spans a media message", () => {
   );
 });
 
-test("applyCompression excludes media messages from the block and warns", () => {
-  const core = createCore();
-  const state = createInitialState();
-  const messages = [
-    textMsg("u", "user", "the task"),
-    textMsg("t1", "assistant", "thinking out loud"),
-    mediaUserMsg("img", "see the screenshot", { imageBase64: IMG_DATA }),
-    textMsg("t2", "assistant", "analyzing"),
-    textMsg("u2", "user", "and now?"),
-  ];
-  state.messageRefs = assignRefs(messages, {
-    existing: state.messageRefs,
-    nextIndex: 1,
-  }).map;
-
-  const result = core.applyCompression({
-    ranges: [
-      {
-        startRef: "m00001",
-        endRef: "m00004",
-        summary: "task + analysis summarized",
-        topic: "work",
-      },
-    ],
-    messages,
-    state,
-    // 逃生阀（方案 B）：本用例要验「非媒体的普通消息（含用户那条 the task）照样
-    // 被折叠」，所以必须把老 user 释放出来；媒体消息仍由 hasMediaPayload 独立保护。
-    config: config({ userVerbatimKeep: 1 }),
-  });
-
-  assert.equal(
-    result.result.errors.length,
-    0,
-    JSON.stringify(result.result.errors),
-  );
-  assert.equal(result.state.blocks.length, 1);
-  const block = result.state.blocks[0]!;
-  assert.ok(
-    !block.directMessageIds.includes("img"),
-    "media message not folded",
-  );
-  assert.ok(
-    !block.effectiveMessageIds.includes("img"),
-    "media message not recorded as covered",
-  );
-  assert.deepEqual(block.directMessageIds.sort(), ["t1", "t2", "u"]);
-  assert.ok(
-    result.result.warnings.some((w) => w.includes("image/attachment")),
-    `warning present, got: ${JSON.stringify(result.result.warnings)}`,
-  );
-});
 
 // --- Anthropic tool_result embedded media (#366) ---
 

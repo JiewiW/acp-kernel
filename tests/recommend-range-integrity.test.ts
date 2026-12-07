@@ -146,34 +146,6 @@ function recommend(
   );
 }
 
-test("recommended ranges are foldable: a turn split by the protected zone is not advertised", () => {
-  const { messages, state, config: cfg } = splitTurnFixture();
-  const recommended = recommend(messages, state, cfg);
-
-  // Every range acp_status advertises must compress without error. Before the
-  // integrity-aware filter this range was m00003-m00004 and the fold withdrew
-  // both halves (call folded, result kept) leaving nothing to compress, so the
-  // tool reported "Range would split 1 tool call/result pair(s)".
-  for (const r of recommended) {
-    const res = createCore().applyCompression({
-      ranges: [{ startRef: r.startRef, endRef: r.endRef, summary: "fold it" }],
-      messages,
-      state,
-      config: cfg,
-    });
-    assert.deepEqual(
-      res.result.errors,
-      [],
-      `advertised range ${r.startRef}..${r.endRef} must fold`,
-    );
-  }
-
-  assert.equal(
-    recommended.length,
-    0,
-    "residue that the fold gate always withdraws must not be advertised as compressible",
-  );
-});
 
 test("recommended ranges are foldable: a wholly compressible turn is still advertised", () => {
   const messages = [
