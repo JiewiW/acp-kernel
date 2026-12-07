@@ -210,13 +210,23 @@ test("buildCompressibleRanges: protected tools get BLOCKED, excluded from compre
     state,
     config({ protectedTools: ["skill"] }),
   );
+  // BLOCKED 是屏障：a 与 c 被受保护的 p 隔开，必须分成两个范围。
+  // 合成一个 m00001..m00002 的范围会让宿主按连续 seq 整段替换时把 p 一起遮蔽，
+  // 而 p 不在块的覆盖集里 —— 那不是保护，是丢失。
   assert.equal(
     ranges.compressible.length,
-    1,
-    "a and c form one contiguous range",
+    2,
+    "BLOCKED 消息必须把 a 和 c 切成两个范围",
   );
   assert.equal(ranges.compressible[0]!.startRef, "m00001");
-  assert.equal(ranges.compressible[0]!.endRef, "m00002");
+  assert.equal(ranges.compressible[0]!.endRef, "m00001");
+  assert.equal(ranges.compressible[1]!.startRef, "m00002");
+  assert.equal(ranges.compressible[1]!.endRef, "m00002");
+  // 受保护消息不得出现在任何可压范围里
+  for (const r of ranges.compressible) {
+    assert.notEqual(r.startRef, "BLOCKED");
+    assert.notEqual(r.endRef, "BLOCKED");
+  }
 });
 
 test("buildCompressibleRanges: protected zone splits compressible groups", () => {

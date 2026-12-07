@@ -151,6 +151,37 @@ type RangeResolution =
   | { status: "unknown"; error: BoundaryNotFoundError }
   | { status: "invalid"; error: Error };
 
+/** Maximal contiguous runs of `ids` that contain no protected id, as ref pairs.
+ *  Used to turn a protected-user rejection into an actionable split: a
+ *  compression range replaces its WHOLE span, so a protected message inside it
+ *  cannot simply be skipped — the caller must compress the runs around it. */
+function compressibleRunsAround(
+  ids: readonly string[],
+  protectedIds: ReadonlySet<string>,
+  refByRaw: Readonly<Record<string, string>>,
+): { startRef: string; endRef: string }[] {
+  const runs: { startRef: string; endRef: string }[] = [];
+  let current: string[] = [];
+  const flush = (): void => {
+    if (current.length === 0) return;
+    const startRef = refByRaw[current[0]!];
+    const endRef = refByRaw[current[current.length - 1]!];
+    if (startRef !== undefined && endRef !== undefined) {
+      runs.push({ startRef, endRef });
+    }
+    current = [];
+  };
+  for (const id of ids) {
+    if (protectedIds.has(id)) {
+      flush();
+      continue;
+    }
+    current.push(id);
+  }
+  flush();
+  return runs;
+}
+
 function rangeError(
   spec: { startRef: string; endRef: string },
   message: string,
@@ -1463,11 +1494,12 @@ function applySingleRange(input: SingleRangeInput): SingleRangeOutcome {
 
   validateCompressionRange(input, filteredIds, consumedBlockIds.length);
 
-  // 用户消息原文保护（方案 A/B 共用）：受保护 user 消息一旦落进压缩范围就
-  // fail-loud —— 静默剔除会让保护「看起来生效」却不留任何信号，故障无法归因
-  // （RL-4）。抛出的错误由上层 catch 转成 rangeError 回给模型。
-  // 放在 validateCompressionRange 之后：摘要为空/过短这类输入错误更具体，
-  // 优先回报，不被保护拒绝掩盖。
+  // 用户消息原文保护（方案 A/B 共用）。命中受保护 user 消息时**不静默剔除**：
+  // 宿主持久化按「连续 seq 区间整体替换」（surfaceOp replace start..end），被剔除
+  // 的消息照样离开 surface，却不在新块的覆盖集里 —— 那不是「保护」，是真正丢失。
+  // 所以这里保持硬拒绝，但把拒绝从「整体放弃」变成**可执行的拆分指引**：直接算出
+  // 剔除受保护点后仍然可压的子区间并回给模型，让它一轮就能照做，而不是反复试错。
+  // RL-4 的「必须留信号」也由这条错误本身承担。
   const protectedUserIds = collectUserVerbatimIds(
     input.messages,
     input.config.userVerbatimKeep ?? 0,
@@ -1477,10 +1509,26 @@ function applySingleRange(input: SingleRangeInput): SingleRangeOutcome {
   );
   if (hitProtectedUserIds.length > 0) {
     const keep = input.config.userVerbatimKeep ?? 0;
+    // Runs must be computed over the ORIGINAL range (`rangeMessageIds`), not
+    // `filteredIds`: by this point the recent/last-user carve above has already
+    // removed its own hits, so `filteredIds` can be reduced to exactly the
+    // protected verbatim messages — every run would look empty and the hint
+    // would wrongly claim "every message in this range is protected".
+    const runs = compressibleRunsAround(
+      rangeMessageIds,
+      protectedUserIds,
+      input.state.messageRefs.byRaw,
+    );
+    const hint =
+      runs.length === 0
+        ? "Every message in this range is protected — pick a range that contains at least one non-user message, or set userVerbatimKeep to a positive count to release older user messages into compression."
+        : `Compress the remaining part(s) instead: ${runs
+            .map((run) => `${run.startRef}..${run.endRef}`)
+            .join(", ")} — each is a contiguous run with no protected message inside.`;
     throw new Error(
       `Cannot compress user message(s) ${hitProtectedUserIds.join(
         ", ",
-      )}: protected verbatim (userVerbatimKeep=${keep}; 0 = every user message). Narrow the range to exclude them, or set userVerbatimKeep to a positive count to release older user messages into compression.`,
+      )}: protected verbatim (userVerbatimKeep=${keep}; 0 = every user message). A compression range replaces its whole span, so excluding them would drop them from the visible context without recording them in the new block. ${hint}`,
     );
   }
 

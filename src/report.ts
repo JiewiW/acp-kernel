@@ -84,6 +84,11 @@ interface VisibleMessageInfo {
   index: number;
   isUser: boolean;
   gapBefore: boolean;
+  /** Ref is BLOCKED: the kernel must never fold this message (user-verbatim,
+   *  media, protected tool). It still counts toward the token breakdown — it is
+   *  real context — but it must not be advertised as compressible, and its
+   *  surface seq sits inside any span that runs past it. */
+  blocked: boolean;
 }
 
 function collectVisible(
@@ -141,11 +146,14 @@ function collectVisible(
         index,
         isUser: message.role === "user",
         gapBefore: pendingGap,
+        blocked: ref === BLOCKED_REF,
       });
       pendingGap = false;
       return;
     }
-    if (ref !== BLOCKED_REF && tokens > 0) pendingGap = true;
+    // BLOCKED opens a gap: it is never foldable, so no advertised range may
+    // span across it.
+    if (tokens > 0) pendingGap = true;
   });
   return { visible, summaryTokens };
 }
@@ -407,7 +415,13 @@ function renderUncompressedRanges(
     return best;
   };
   const merged: Merged[] = [];
-  for (const group of segmentGroups(visible)) {
+  // BLOCKED entries stay in `visible` (they are real context and belong in the
+  // token breakdown), but they are not foldable: the range table is the model's
+  // "what can I compress" list, so a blocked entry must never appear as a row
+  // and must never be absorbed into one. `gapBefore` already splits the groups
+  // around them; dropping them here keeps the counts honest.
+  const compressible = visible.filter((m) => !m.blocked);
+  for (const group of segmentGroups(compressible)) {
     const first = group[0]!;
     const r: Merged = {
       startRef: first.ref,

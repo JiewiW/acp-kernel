@@ -35,6 +35,7 @@ import { countMessageTokens } from "./tokenize.js";
 import { computeIntegrityWithdrawals } from "./turn-integrity.js";
 import { segmentGroups } from "./segment.js";
 
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 /** Default token estimate (chars/4) used when the caller doesn't inject a
@@ -196,9 +197,15 @@ export function buildCompressibleRanges(
   // hosts leave holes in the ref map (compressed messages leave the array, refs
   // stay assigned) and insert mid-array summary nodes with fresh HIGH refs —
   // ref arithmetic fragments every range there and emits startRef > endRef
-  // pairs. Only a numbered-ref message physically skipped between two entries
-  // interrupts; unrefed/BLOCKED consume no slot. On dense append-only hosts the
-  // two rules coincide, so ranges are byte-identical to the old behavior.
+  // pairs. A numbered-ref message physically skipped between two entries
+  // interrupts; unrefed messages consume no slot.
+  //
+  // BLOCKED is a BARRIER, not a no-slot entry. A BLOCKED message is one the
+  // kernel must never fold (user-verbatim, media, protected tool) — its surface
+  // seq still sits inside any span that runs past it, and `compress` replaces
+  // an inclusive seq range, so a range spanning it would shadow it too. Treating
+  // BLOCKED as a gap makes advertised ranges structurally incapable of covering
+  // protected content, instead of relying on the later hard rejection.
   let skipSinceCompressible = false;
   let skipSinceProtected = false;
   let msgIndex = -1;
@@ -206,7 +213,12 @@ export function buildCompressibleRanges(
   for (const msg of messages) {
     msgIndex++;
     const ref = state.messageRefs.byRaw[msg.id];
-    if (!ref || ref === "BLOCKED") continue;
+    if (ref === "BLOCKED") {
+      skipSinceCompressible = true;
+      skipSinceProtected = true;
+      continue;
+    }
+    if (!ref) continue;
     if (isSyntheticOrPruned(msg, covered)) {
       skipSinceCompressible = true;
       skipSinceProtected = true;

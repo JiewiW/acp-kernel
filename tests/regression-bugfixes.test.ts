@@ -154,18 +154,26 @@ test("compressibleRanges use real assigned refs, not array-index arithmetic", ()
   assert.ok(ranges.length >= 1, "compressible ranges reported");
 
   // Protected tool messages are classified separately, not into compressibleMsgs.
-  // So compressible a,c,d,e form ranges with REAL assigned refs:
-  // a=m00001, c=m00002, d=m00003, e=m00004. (f,g are the protected tail.)
-  const range = ranges[0]!;
+  // So compressible a,c,d,e carry REAL assigned refs: a=m00001, c=m00002,
+  // d=m00003, e=m00004 (f,g are the protected tail).
+  //
+  // BLOCKED 是屏障：受保护的 p 把 a 与 c 隔开，所以第一个范围只覆盖 a。
+  // 关键不变量（本测试真正要守的）仍然是「ref 是真实分配的号，不是数组下标」：
+  // a 是 m00001，而它后面的 c 拿到 m00002 而非 m00003 —— 因为 p 被 BLOCKED、
+  // 不占号。若用下标算术，就会写出 m00003 这种不存在的 ref。
+  const first = ranges[0]!;
   assert.equal(
-    range.startRef,
+    first.startRef,
     "m00001",
     "startRef must be a's real assigned ref",
   );
+  assert.equal(first.endRef, "m00001", "a 单独成段（p 是 BLOCKED 屏障）");
+  // 后续范围的首个 ref 必须是 c 的真实 ref（m00002），证明没有下标算术。
+  const second = ranges[1]!;
   assert.equal(
-    range.endRef,
-    "m00004",
-    "endRef must be e's real assigned ref (f protected)",
+    second.startRef,
+    "m00002",
+    "c 的真实 ref 是 m00002（p 是 BLOCKED 不占号），不得用下标算成 m00003",
   );
 });
 
