@@ -441,11 +441,6 @@ export interface Config {
    *  unset or empty = no subtraction (pure no-op). */
   preserveRecentTools?: string[];
   preserveRecentMessages: number;
-  /** 用户消息原文保留条数。0（默认）= 方案 A：全部 user 消息原文保留，永不进压缩范围；
-   *  N>0 = 方案 B 逃生阀：只保留最近 N 条，更老的允许进 T3（仍须过引用保真门）。
-   *  与 preserveRecentMessages 不同轴 —— 后者是 truncate 的位置保护（最后 N 条、不分角色）。
-   *  用 0 而非 Infinity 表示「全部」：配置值要过宿主 settings 层的 JSON 序列化。 */
-  userVerbatimKeep?: number;
   preserveRecentTokens: number;
   modelContextLimit: number;
   /** Instant tool-result absorption (see absorb.ts). Absent/disabled = feature off. */

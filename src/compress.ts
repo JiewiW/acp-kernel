@@ -888,12 +888,9 @@ const assignRefsNode: PipelineNode = {
     const latest = hasProtection
       ? collectLatestProtected(io.messages, ctx.config)
       : undefined;
-    // 用户消息原文保护：keep=0 → 全部 user（方案 A）；keep=N>0 → 最近 N 条（方案 B）。
+    // 用户消息原文保护：全部 user 发言一律保留原文（无窗口）。
     // 预先算成 id 集合，避免在谓词里做 O(n) 定位导致整体退化成 O(n²)。
-    const keptUserIds = collectUserVerbatimIds(
-      io.messages,
-      ctx.config.userVerbatimKeep ?? 0,
-    );
+    const keptUserIds = collectUserVerbatimIds(io.messages);
     // Media payloads (image/file sidecars) ride outside msg.text; folding one
     // destroys it permanently (#1188), so media messages always get a BLOCKED
     // ref — never advertised, never folded — regardless of tool-protection config.
@@ -940,12 +937,10 @@ const syncBlocksNode: PipelineNode = {
 
 const pruneNode: PipelineNode = {
   name: "prune",
-  run(io, ctx) {
+  run(io) {
     return {
       ...io,
-      messages: prune(io.messages, io.state, {
-        userVerbatimKeep: ctx.config.userVerbatimKeep ?? 0,
-      }),
+      messages: prune(io.messages, io.state),
     };
   },
 };
@@ -1494,21 +1489,17 @@ function applySingleRange(input: SingleRangeInput): SingleRangeOutcome {
 
   validateCompressionRange(input, filteredIds, consumedBlockIds.length);
 
-  // 用户消息原文保护（方案 A/B 共用）。命中受保护 user 消息时**不静默剔除**：
+  // 用户消息原文保护。命中受保护 user 消息时**不静默剔除**：
   // 宿主持久化按「连续 seq 区间整体替换」（surfaceOp replace start..end），被剔除
   // 的消息照样离开 surface，却不在新块的覆盖集里 —— 那不是「保护」，是真正丢失。
   // 所以这里保持硬拒绝，但把拒绝从「整体放弃」变成**可执行的拆分指引**：直接算出
   // 剔除受保护点后仍然可压的子区间并回给模型，让它一轮就能照做，而不是反复试错。
   // RL-4 的「必须留信号」也由这条错误本身承担。
-  const protectedUserIds = collectUserVerbatimIds(
-    input.messages,
-    input.config.userVerbatimKeep ?? 0,
-  );
+  const protectedUserIds = collectUserVerbatimIds(input.messages);
   const hitProtectedUserIds = filteredIds.filter((id) =>
     protectedUserIds.has(id),
   );
   if (hitProtectedUserIds.length > 0) {
-    const keep = input.config.userVerbatimKeep ?? 0;
     // Runs must be computed over the ORIGINAL range (`rangeMessageIds`), not
     // `filteredIds`: by this point the recent/last-user carve above has already
     // removed its own hits, so `filteredIds` can be reduced to exactly the
@@ -1521,14 +1512,14 @@ function applySingleRange(input: SingleRangeInput): SingleRangeOutcome {
     );
     const hint =
       runs.length === 0
-        ? "Every message in this range is protected — pick a range that contains at least one non-user message, or set userVerbatimKeep to a positive count to release older user messages into compression."
+        ? "Every message in this range is protected — pick a range that contains at least one non-user message."
         : `Compress the remaining part(s) instead: ${runs
             .map((run) => `${run.startRef}..${run.endRef}`)
             .join(", ")} — each is a contiguous run with no protected message inside.`;
     throw new Error(
       `Cannot compress user message(s) ${hitProtectedUserIds.join(
         ", ",
-      )}: protected verbatim (userVerbatimKeep=${keep}; 0 = every user message). A compression range replaces its whole span, so excluding them would drop them from the visible context without recording them in the new block. ${hint}`,
+      )}: user messages are always kept verbatim. A compression range replaces its whole span, so excluding them would drop them from the visible context without recording them in the new block. ${hint}`,
     );
   }
 

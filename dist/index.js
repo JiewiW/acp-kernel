@@ -134,16 +134,13 @@ var USER_VERBATIM_PROVENANCES = /* @__PURE__ */ new Set(["user-turn", "user-mate
 function isUserVerbatimProvenance(provenance) {
   return provenance === void 0 || USER_VERBATIM_PROVENANCES.has(provenance);
 }
-function collectUserVerbatimIds(messages, keep) {
-  const userIndices = [];
-  messages.forEach((message, index) => {
-    if (message.role !== "user") return;
-    if (!isUserVerbatimProvenance(message.provenance)) return;
-    userIndices.push(index);
-  });
-  const kept = keep > 0 ? userIndices.slice(-keep) : userIndices;
+function collectUserVerbatimIds(messages) {
   const ids = /* @__PURE__ */ new Set();
-  for (const index of kept) ids.add(messages[index].id);
+  for (const message of messages) {
+    if (message.role !== "user") continue;
+    if (!isUserVerbatimProvenance(message.provenance)) continue;
+    ids.add(message.id);
+  }
   return ids;
 }
 function prune(messages, state, options = {}) {
@@ -170,10 +167,7 @@ function prune(messages, state, options = {}) {
     stripOrphanedToolResults(
       stripOrphanedToolCalls(
         rebuildMessages(messages, coveredBases, firstUserIndex, anchors, {
-          userVerbatimIds: collectUserVerbatimIds(
-            messages,
-            options.userVerbatimKeep ?? 0
-          )
+          userVerbatimIds: collectUserVerbatimIds(messages)
         })
       )
     )
@@ -488,8 +482,6 @@ function defaultConfig(modelContextLimit, overrides = {}) {
     protectedTools: [],
     protectedLatestTools: [],
     preserveRecentMessages: 5,
-    // 方案 A 的语义：0 = 全部 user 消息原文保留。
-    userVerbatimKeep: 0,
     preserveRecentTokens: 5e3,
     modelContextLimit,
     absorb: {
@@ -559,9 +551,6 @@ function validateConfig(config) {
   }
   if (config.truncate.terminalEscapeAfter !== void 0 && (!Number.isInteger(config.truncate.terminalEscapeAfter) || config.truncate.terminalEscapeAfter < 0)) {
     errors.push("truncate.terminalEscapeAfter must be an integer >= 0");
-  }
-  if (config.userVerbatimKeep !== void 0 && (!Number.isInteger(config.userVerbatimKeep) || config.userVerbatimKeep < 0)) {
-    errors.push("userVerbatimKeep must be an integer >= 0");
   }
   if (config.compress.quoteFidelityMode !== void 0 && config.compress.quoteFidelityMode !== "off" && config.compress.quoteFidelityMode !== "warn" && config.compress.quoteFidelityMode !== "enforce") {
     errors.push('compress.quoteFidelityMode must be "off", "warn" or "enforce"');
@@ -5258,10 +5247,7 @@ var assignRefsNode = {
   run(io, ctx) {
     const hasProtection = ctx.config.protectedTools.length > 0 || !!ctx.config.isToolProtected || (ctx.config.protectedLatestTools?.length ?? 0) > 0;
     const latest = hasProtection ? collectLatestProtected(io.messages, ctx.config) : void 0;
-    const keptUserIds = collectUserVerbatimIds(
-      io.messages,
-      ctx.config.userVerbatimKeep ?? 0
-    );
+    const keptUserIds = collectUserVerbatimIds(io.messages);
     const protectedFn = (m) => hasMediaPayload(m) || // 用户消息保护：保住「先/不要/必须」这类限定强调
     keptUserIds.has(m.id) || (hasProtection ? isMessageProtected(m, ctx.config) || (latest ? isMessageLatestProtected(m, latest) : false) : false);
     const existing = {
@@ -5293,12 +5279,10 @@ var syncBlocksNode = {
 };
 var pruneNode = {
   name: "prune",
-  run(io, ctx) {
+  run(io) {
     return {
       ...io,
-      messages: prune(io.messages, io.state, {
-        userVerbatimKeep: ctx.config.userVerbatimKeep ?? 0
-      })
+      messages: prune(io.messages, io.state)
     };
   }
 };
@@ -5658,25 +5642,21 @@ function applySingleRange(input) {
     warnings
   });
   validateCompressionRange(input, filteredIds, consumedBlockIds.length);
-  const protectedUserIds = collectUserVerbatimIds(
-    input.messages,
-    input.config.userVerbatimKeep ?? 0
-  );
+  const protectedUserIds = collectUserVerbatimIds(input.messages);
   const hitProtectedUserIds = filteredIds.filter(
     (id) => protectedUserIds.has(id)
   );
   if (hitProtectedUserIds.length > 0) {
-    const keep = input.config.userVerbatimKeep ?? 0;
     const runs = compressibleRunsAround(
       rangeMessageIds,
       protectedUserIds,
       input.state.messageRefs.byRaw
     );
-    const hint = runs.length === 0 ? "Every message in this range is protected \u2014 pick a range that contains at least one non-user message, or set userVerbatimKeep to a positive count to release older user messages into compression." : `Compress the remaining part(s) instead: ${runs.map((run) => `${run.startRef}..${run.endRef}`).join(", ")} \u2014 each is a contiguous run with no protected message inside.`;
+    const hint = runs.length === 0 ? "Every message in this range is protected \u2014 pick a range that contains at least one non-user message." : `Compress the remaining part(s) instead: ${runs.map((run) => `${run.startRef}..${run.endRef}`).join(", ")} \u2014 each is a contiguous run with no protected message inside.`;
     throw new Error(
       `Cannot compress user message(s) ${hitProtectedUserIds.join(
         ", "
-      )}: protected verbatim (userVerbatimKeep=${keep}; 0 = every user message). A compression range replaces its whole span, so excluding them would drop them from the visible context without recording them in the new block. ${hint}`
+      )}: user messages are always kept verbatim. A compression range replaces its whole span, so excluding them would drop them from the visible context without recording them in the new block. ${hint}`
     );
   }
   let compressedTokens = 0;
@@ -6772,11 +6752,10 @@ function collectVisible(messages, state, countTokens) {
   });
   return { visible, summaryTokens };
 }
-function verbatimSection(keep, userStats) {
-  const head = keep > 0 ? `  userVerbatimKeep=${keep} (last ${keep} preserved; older may enter T3)` : "  userVerbatimKeep=0 (all user messages preserved verbatim)";
+function verbatimSection(userStats) {
   return [
     "USER MESSAGE PROTECTION",
-    head,
+    "  all user messages are preserved verbatim (never compressed)",
     `  user messages: ${userStats.count} msgs / ${formatTokens2(userStats.tokens)} tok (${pct(userStats.tokens, userStats.visibleTotal)}% of visible) \u2014 irreducible floor`
   ];
 }
@@ -6816,7 +6795,6 @@ function buildStatusReport(state, messages, countTokens, options = {}) {
     countTokens,
     limit,
     options.meta,
-    options.userVerbatimKeep,
     // 口径：从原始 messages 数 user 消息（受保护的是 BLOCKED、无 ref，
     // collectVisible 会把它们整个跳过）；分母仍用可见总量，与前一行同口径。
     {
@@ -6837,7 +6815,7 @@ function surfaceLine(meta) {
   if (parts.length === 0) return null;
   return `ACTIVE SURFACE: ${parts.join(" | ")}`;
 }
-function renderOverview(visible, summaryTokens, blocks, state, countTokens, limit, meta, userVerbatimKeep, userStats) {
+function renderOverview(visible, summaryTokens, blocks, state, countTokens, limit, meta, userStats) {
   const lines = [];
   const surface = surfaceLine(meta);
   if (surface) {
@@ -6867,10 +6845,8 @@ function renderOverview(visible, summaryTokens, blocks, state, countTokens, limi
       `  Top tools: ${topTypes.map(([t, n]) => `${t} (${pct(n, total)}%)`).join(", ")}`
     );
   }
-  if (userVerbatimKeep !== void 0) {
-    lines.push("");
-    lines.push(...verbatimSection(userVerbatimKeep, userStats));
-  }
+  lines.push("");
+  lines.push(...verbatimSection(userStats));
   lines.push("");
   if (blocks.length === 0) {
     lines.push("COMPRESSED BLOCKS");

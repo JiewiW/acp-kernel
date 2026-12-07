@@ -32,8 +32,6 @@ export declare function isCovered(id: string, coveredBases: Set<string>): boolea
 export declare function isRenderedSummaryMessage(message: Pick<CoreMessage, "id" | "role" | "contentType">): boolean;
 export interface PruneOptions {
     injectSummaries?: boolean;
-    /** 用户消息原文保留条数（方案 A=0 / 方案 B=N>0）。缺省按 0 处理 = 全部保留。 */
-    userVerbatimKeep?: number;
 }
 /**
  * 是否算「用户原文」，受 RL-4 保护。
@@ -47,13 +45,16 @@ export interface PruneOptions {
  * 前者放开，后者收紧。详见计划书 §2 高危 1。
  */
 export declare function isUserVerbatimProvenance(provenance: MessageProvenance | undefined): boolean;
-/** 受原文保护的 user 消息 id 集合。
- *  keep = 0（方案 A）→ 全部用户发言；keep = N > 0（方案 B）→ 最近 N 条。
+/** 受原文保护的 user 消息 id 集合 —— 全部用户发言，没有窗口。
+ *
  *  只认 `user-turn` / `user-material` / 无标签：宿主注入行（AGENTS.md、技能目录、
  *  运行时上下文、检查点）同样是 role === "user"，但它们被压缩掉正是我们想要的，
  *  保护它们会让「受保护原文」里塞满注入文本（实测旧口径误判率 92.9%）。
- *  预先算成 id 集合是必需的：protectedFn 对每条消息各调用一次，
- *  若在谓词内部用 indexOf 定位角色下标会退化成 O(n²)。 */
-export declare function collectUserVerbatimIds(messages: CoreMessage[], keep: number): Set<string>;
+ *
+ *  曾经有过 `keep = N` 的「只保最近 N 条」窗口（方案 B 逃生阀）。它的唯一目的是
+ *  避免「含 user 轮的跨度被整体硬拒」，而那个硬拒在 BLOCKED 成为分段屏障后已经
+ *  不存在了；实测窗口带来的可压增量只有 0–1% token，代价却是把更老的用户原话
+ *  压进摘要（原文丢失）。因此窗口被移除，用户发言一律保留原文。 */
+export declare function collectUserVerbatimIds(messages: CoreMessage[]): Set<string>;
 export declare function prune(messages: CoreMessage[], state: CompressionState, options?: PruneOptions): CoreMessage[];
 //# sourceMappingURL=prune.d.ts.map

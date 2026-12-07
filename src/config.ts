@@ -33,8 +33,6 @@ export function defaultConfig(
     protectedTools: [],
     protectedLatestTools: [],
     preserveRecentMessages: 5,
-    // 方案 A 的语义：0 = 全部 user 消息原文保留。
-    userVerbatimKeep: 0,
     preserveRecentTokens: 5000,
     modelContextLimit,
     absorb: {
@@ -120,12 +118,6 @@ export function validateConfig(config: Config): string[] {
       config.truncate.terminalEscapeAfter < 0)
   ) {
     errors.push("truncate.terminalEscapeAfter must be an integer >= 0");
-  }
-  if (
-    config.userVerbatimKeep !== undefined &&
-    (!Number.isInteger(config.userVerbatimKeep) || config.userVerbatimKeep < 0)
-  ) {
-    errors.push("userVerbatimKeep must be an integer >= 0");
   }
   if (
     config.compress.quoteFidelityMode !== undefined &&
